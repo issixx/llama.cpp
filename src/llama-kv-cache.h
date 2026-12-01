@@ -161,6 +161,8 @@ public:
     uint32_t get_n_seq_max() const;
     uint32_t get_n_stream() const;
 
+    void set_swa_keep(uint32_t n) { n_swa_keep = n; }
+
     bool get_has_shift() const;
 
     ggml_type type_k() const;
@@ -300,6 +302,9 @@ private:
 
     // SWA
     const uint32_t n_swa = 0;
+
+    // extra positions per seq kept past the SWA window before the cells are reused
+    uint32_t n_swa_keep = 0;
 
     const bool is_indexer = false;
 
