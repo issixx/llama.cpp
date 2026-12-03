@@ -1,3 +1,13 @@
+> [!NOTE]
+> **This is a fork of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) with one option added: `--swa-keep N`.**
+>
+> - `--swa-keep N` keeps N extra positions per sequence past the SWA window, so a sequence can roll back by up to N tokens without context checkpoints (useful with `-kvu` and several sequences). The default (0) behaves exactly like upstream.
+> - Background and discussion: [ggml-org/llama.cpp#33518](https://github.com/ggml-org/llama.cpp/issues/33518)
+> - Builds for Windows (CUDA 12.4 / CUDA 13.5 / Vulkan) and macOS (Apple Silicon): see [Releases](../../releases).
+> - Branches: `swa-keep-release` (this branch) = upstream `master` + the change, rebuilt for each release. The change itself is in the `kv-cache-swa-keep-*` branch. `master` follows upstream unchanged.
+>
+> Everything below is the upstream README.
+
 # llama.cpp
 
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
