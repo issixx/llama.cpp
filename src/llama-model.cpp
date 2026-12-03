@@ -3586,7 +3586,8 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                                     mem_other,
                                     filter,
                                     reuse,
-                                    share);
+                                    share,
+                                    params.swa_keep);
                         } else {
                             res = new llama_kv_cache_iswa(
                                     *this,
@@ -3603,7 +3604,8 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                                     nullptr,
                                     filter,
                                     reuse,
-                                    share);
+                                    share,
+                                    params.swa_keep);
                         }
                     } else {
                         GGML_ASSERT(!hparams.is_swa_any());
