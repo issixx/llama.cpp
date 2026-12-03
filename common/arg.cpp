@@ -1686,6 +1686,16 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_env("LLAMA_ARG_SWA_FULL"));
     add_opt(common_arg(
+        {"--swa-keep"}, "N",
+        string_format("extra positions per sequence kept past the SWA window, so that a sequence can roll back by up to N tokens without context checkpoints (default: %d)", params.n_swa_keep),
+        [](common_params & params, int value) {
+            if (value < 0) {
+                throw std::invalid_argument("--swa-keep must be >= 0");
+            }
+            params.n_swa_keep = value;
+        }
+    ).set_env("LLAMA_ARG_SWA_KEEP"));
+    add_opt(common_arg(
         {"-ctxcp", "--ctx-checkpoints", "--swa-checkpoints"}, "N",
         string_format("max number of context checkpoints to create per slot (default: %d)"
             "[(more info)](https://github.com/ggml-org/llama.cpp/pull/15293)", params.n_ctx_checkpoints),
