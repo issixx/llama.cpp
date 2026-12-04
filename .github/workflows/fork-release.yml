@@ -1,0 +1,133 @@
+# Builds the Windows release of the "release" branch (upstream llama.cpp + the changes in the README).
+# Runs when a tag such as "b8123-r1" is pushed, or by hand from the Actions tab.
+# Only this workflow exists on the release branch; the upstream workflows are removed there.
+name: Fork release
+
+on:
+  push:
+    tags:
+      - 'b*-r*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: windows-${{ matrix.backend }}
+    runs-on: windows-2022
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: 'cuda-12.4'
+            cuda: '12.4'
+            defines: '-DGGML_CUDA=ON -DGGML_CUDA_CCCL_VERSION=v3.4.3'
+          # CTK >= 13.5 bundles CCCL >= 3.5, so no GGML_CUDA_CCCL_VERSION here (same as upstream)
+          - backend: 'cuda-13.5'
+            cuda: '13.5'
+            defines: '-DGGML_CUDA=ON'
+          - backend: 'vulkan'
+            defines: '-DGGML_VULKAN=ON'
+
+    env:
+      VULKAN_VERSION: 1.4.357.0
+
+    steps:
+      - name: Clone
+        uses: actions/checkout@v6
+
+      - name: Install CUDA Toolkit
+        if: ${{ startsWith(matrix.backend, 'cuda') }}
+        uses: ./.github/actions/windows-setup-cuda
+        with:
+          cuda_version: ${{ matrix.cuda }}
+          cuda_arch: x64
+
+      - name: Install Vulkan SDK
+        if: ${{ matrix.backend == 'vulkan' }}
+        run: |
+          curl.exe -o $env:RUNNER_TEMP/VulkanSDK-Installer.exe -L "https://sdk.lunarg.com/sdk/download/${env:VULKAN_VERSION}/windows/vulkansdk-windows-X64-${env:VULKAN_VERSION}.exe"
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\${env:VULKAN_VERSION}"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\${env:VULKAN_VERSION}\bin"
+
+      - name: Install Ninja
+        run: choco install ninja
+
+      # compiler cache kept between releases (the first CUDA build takes 1-2 hours, later ones much less)
+      - name: ccache
+        uses: ggml-org/ccache-action@v1.2.24
+        with:
+          key: fork-release-windows-${{ matrix.backend }}
+          max-size: "1G"
+
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake -S . -B build -G "Ninja Multi-Config" ^
+            -DGGML_NATIVE=OFF ^
+            -DGGML_BACKEND_DL=ON ^
+            -DGGML_CPU_ALL_VARIANTS=ON ^
+            -DLLAMA_BUILD_BORINGSSL=ON ^
+            -DLLAMA_BUILD_EXAMPLES=OFF ^
+            -DLLAMA_BUILD_TESTS=OFF ^
+            ${{ matrix.defines }}
+          set /A NINJA_JOBS=%NUMBER_OF_PROCESSORS%-1
+          cmake --build build --config Release -j %NINJA_JOBS%
+
+      - name: Copy CUDA runtime
+        if: ${{ startsWith(matrix.backend, 'cuda') }}
+        run: |
+          # the DLLs are in bin (CUDA 12) or bin\x64 (CUDA 13); copy from whichever exists
+          $dst = '.\build\bin\Release\'
+          foreach ($src in "${env:CUDA_PATH}\bin", "${env:CUDA_PATH}\bin\x64") {
+            if (Test-Path $src) {
+              robocopy $src $dst cudart64_*.dll cublas64_*.dll cublasLt64_*.dll
+              if ($LASTEXITCODE -ge 8) { exit 1 }
+            }
+          }
+          if (-not (Get-ChildItem $dst -Filter 'cudart64_*.dll')) { Write-Error 'cudart DLL not found'; exit 1 }
+          exit 0
+
+      - name: Pack
+        run: |
+          Copy-Item LICENSE .\build\bin\Release\
+          7z a -snl llama-${{ github.ref_name }}-bin-win-${{ matrix.backend }}-x64.zip .\build\bin\Release\*
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: llama-${{ github.ref_name }}-bin-win-${{ matrix.backend }}-x64.zip
+          archive: false
+
+  release:
+    needs: [windows]
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          Upstream llama.cpp plus the changes listed at the top of the README:
+          https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md
+
+          - Windows `cuda-12.4` / `cuda-13.5`: NVIDIA GPUs (CUDA runtime DLLs included; 13.5 needs a newer driver)
+          - Windows `vulkan`: other GPUs
+          EOF
+          gh release create "${{ github.ref_name }}" dist/* \
+            --repo "${{ github.repository }}" \
+            --title "${{ github.ref_name }}" \
+            --notes-file notes.md
